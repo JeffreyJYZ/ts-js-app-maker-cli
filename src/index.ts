@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+
+import { existsSync } from "node:fs";
+import { promises as fs } from "node:fs";
+import { exec } from "node:child_process";
+
+interface CliOptions {
+	projectName: string;
+	entryName: string;
+	useTypeScript: boolean;
+	useEsbuild: boolean;
+	useWebpack: boolean;
+	nodeCmd: boolean;
+	showHelp: boolean;
+}
+
+function logStep(message: string) {
+	console.log(`[tsjsapp] ${message}`);
+}
+
+function runCommand(command: string, cwd: string): Promise<void> {
+	return new Promise((resolve, reject) => {
+		logStep(`Running command: ${command} (cwd: ${cwd})`);
+		exec(command, { cwd }, (error) => {
+			if (error) {
+				logStep(`Command failed: ${command}`);
+				reject(error);
+				return;
+			}
+			logStep(`Command completed: ${command}`);
+			resolve();
+		});
+	});
+}
+
+function parseArgs(args: string[]): CliOptions {
+	const options: CliOptions = {
+		projectName: "proj",
+		entryName: "index",
+		useTypeScript: false,
+		useEsbuild: false,
+		useWebpack: false,
+		nodeCmd: false,
+		showHelp: false,
+	};
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i]!;
+		if (arg === "-h" || arg === "--help") {
+			options.showHelp = true;
+			continue;
+		}
+		if (i === 0 && !arg.startsWith("-")) {
+			options.projectName = arg;
+		} else if (i === 1 && !arg.startsWith("-")) {
+			options.entryName = arg;
+		} else if (arg.startsWith("--")) {
+			const flag = arg.slice(2);
+			if (flag === "ts") {
+				options.useTypeScript = true;
+			} else if (flag === "esbuild") {
+				options.useEsbuild = true;
+			} else if (flag === "webpack") {
+				options.useWebpack = true;
+			} else if (flag === "cmd") {
+				options.nodeCmd = true;
+			} else {
+				console.warn(`Unknown flag: ${arg}`);
+			}
+		}
+	}
+	return options;
+}
+
+function printHelp() {
+	console.log(`Usage: tsjsapp [projectName] [entryName] [options]
+
+Create a JavaScript or TypeScript app scaffold.
+
+Arguments:
+	projectName           Project folder name (default: proj)
+	entryName             Entry file name without extension (default: index)
+
+Options:
+	--ts                  Create a TypeScript scaffold
+	--esbuild             Add esbuild setup (with --ts)
+	--webpack             Add webpack setup (with --ts)
+	--cmd                 Add node shebang to entry file
+	-h, --help            Show this help message
+`);
+}
+
+function validifyDir(projectName: string) {
+	let i = 0;
+	while (existsSync(projectName)) {
+		if (i === 0) {
+			projectName += "-1";
+		}
+		projectName = `${projectName.slice(0, projectName.lastIndexOf("-"))}-${++i}`;
+	}
+	return projectName;
+}
+
+async function createTypeScriptScaffold(
+	projName: string,
+	entryName: string,
+	nodeCmd: boolean,
+	useEsbuild: boolean,
+	useWebpack: boolean,
+) {
+	logStep(`Starting TypeScript scaffold for project '${projName}'`);
+	logStep("Preparing tsconfig.json content");
+	const tsconfigContent = `{
+	"compilerOptions": {
+		"target": "ESNext",
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"strict": true,
+		"skipLibCheck": true,
+		"outDir": "./dist",
+		"rootDir": "./src",
+		"tsBuildInfoFile": "./.tsbuildinfo"
+	},
+	"include": ["src/**/*"],
+	"exclude": ["node_modules", "dist"]
+}`;
+
+	await fs.writeFile(`${projName}/tsconfig.json`, tsconfigContent);
+	logStep(`Created ${projName}/tsconfig.json`);
+	await fs.mkdir(`${projName}/src`);
+	logStep(`Created ${projName}/src directory`);
+	await fs.writeFile(
+		`${projName}/src/${entryName}.ts`,
+		nodeCmd ? "#!/usr/bin/env node\n" : "",
+	);
+	logStep(`Created ${projName}/src/${entryName}.ts`);
+	await fs.mkdir(`${projName}/dist`);
+	logStep(`Created ${projName}/dist directory`);
+
+	const packageJson = {
+		name: projName,
+		version: "1.0.0",
+		description: "",
+		main: `dist/${entryName}.js`,
+		type: "module",
+		scripts: {
+			build: "tsc",
+		},
+	};
+
+	await fs.writeFile(
+		`${projName}/package.json`,
+		`${JSON.stringify(packageJson, null, "\t")}\n`,
+		"utf-8",
+	);
+	logStep(`Created ${projName}/package.json`);
+
+	await runCommand("npm install --save-dev typescript @types/node", projName);
+	logStep("Installed base TypeScript dependencies");
+
+	if (useEsbuild) {
+		logStep("Esbuild flag detected; setting up esbuild");
+		await runCommand("npm install esbuild --save-dev", projName);
+		await fs.writeFile(
+			`${projName}/build.mjs`,
+			`import esbuild from "esbuild";
+esbuild.build({
+	entryPoints: ["src/${entryName}.ts"],
+	outfile: "dist/${entryName}.js",
+	bundle: true,
+	platform: "node",
+	target: "esnext",
+	minify: true,
+	supported: {
+		"top-level-await": true,
+	}
+});
+`,
+		);
+		logStep(`Created ${projName}/build.mjs`);
+	}
+
+	if (useWebpack) {
+		logStep("Webpack flag detected; setting up webpack");
+		await runCommand(
+			"npm install webpack webpack-cli ts-loader --save-dev",
+			projName,
+		);
+		const webpackConfigContent = `const path = require("path");
+
+module.exports = {
+	target: "node",
+	mode: "production",
+	entry: "./src/${entryName}.ts",
+	experiments: {
+		outputModule: true,
+	},
+	module: {
+		rules: [
+			{
+				test: /\\.tsx?$/,
+				use: "ts-loader",
+				exclude: /node_modules/,
+			},
+		],
+	},
+	resolve: {
+		extensions: [".ts", ".js"],
+	},
+	output: {
+		filename: "bundle.js",
+		path: path.resolve(__dirname, "dist"),
+	},
+};
+`;
+		await fs.writeFile(
+			`${projName}/webpack.config.cjs`,
+			webpackConfigContent,
+		);
+		logStep(`Created ${projName}/webpack.config.cjs`);
+	}
+
+	logStep(`TypeScript scaffold completed for project '${projName}'`);
+}
+
+async function main() {
+	logStep("Parsing CLI arguments");
+	const options = parseArgs(process.argv.slice(2));
+	const {
+		projectName,
+		entryName,
+		useTypeScript,
+		useEsbuild,
+		useWebpack,
+		nodeCmd,
+		showHelp,
+	} = options;
+	if (showHelp) {
+		printHelp();
+		return;
+	}
+	logStep(
+		`Resolved options: projectName=${projectName}, entryName=${entryName}, ts=${useTypeScript}, esbuild=${useEsbuild}, webpack=${useWebpack}, cmd=${nodeCmd}`,
+	);
+	const projName = validifyDir(projectName);
+	logStep(`Using project directory: ${projName}`);
+	await fs.mkdir(projName);
+	logStep(`Created ${projName} directory`);
+
+	if (useTypeScript) {
+		await createTypeScriptScaffold(
+			projName,
+			entryName,
+			nodeCmd,
+			useEsbuild,
+			useWebpack,
+		);
+		logStep("CLI execution completed successfully");
+		return;
+	}
+
+	await fs.writeFile(
+		`${projName}/${entryName}.js`,
+		nodeCmd ? "#!/usr/bin/env node\n" : "",
+	);
+	logStep(`Created ${projName}/${entryName}.js`);
+	await runCommand("npm init -y", projName);
+	logStep("Initialized npm project");
+	logStep("CLI execution completed successfully");
+}
+
+await main();
