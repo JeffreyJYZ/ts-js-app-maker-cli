@@ -45,14 +45,38 @@ function getInstallCommand(
 	return `npm install${isDevDependency ? " --save-dev" : ""} ${packages.join(" ")}`;
 }
 
+function getPackageManagerName(usePnpm: boolean) {
+	return usePnpm ? "pnpm" : "npm";
+}
+
+function getInitCommand(usePnpm: boolean) {
+	return usePnpm ? "pnpm init --yes" : "npm init -y";
+}
+
+async function writePackageManagerField(projectDir: string, usePnpm: boolean) {
+	const packageJsonPath = `${projectDir}/package.json`;
+	const packageJson = JSON.parse(
+		await fs.readFile(packageJsonPath, "utf-8"),
+	) as {
+		[key: string]: unknown;
+	};
+	packageJson.packageManager = getPackageManagerName(usePnpm);
+	await fs.writeFile(
+		packageJsonPath,
+		`${JSON.stringify(packageJson, null, "\t")}\n`,
+		"utf-8",
+	);
+	logStep(`Updated ${packageJsonPath} with packageManager field`);
+}
+
 function parseArgs(args: string[]): CliOptions {
 	const options: CliOptions = {
 		projectName: "proj",
 		entryName: "index",
-		useTypeScript: false,
+		useTypeScript: true,
 		useEsbuild: false,
 		useWebpack: false,
-		usePnpm: false,
+		usePnpm: true,
 		nodeCmd: false,
 		showHelp: false,
 	};
@@ -70,12 +94,16 @@ function parseArgs(args: string[]): CliOptions {
 			const flag = arg.slice(2);
 			if (flag === "ts") {
 				options.useTypeScript = true;
+			} else if (flag === "js") {
+				options.useTypeScript = false;
 			} else if (flag === "esbuild") {
 				options.useEsbuild = true;
 			} else if (flag === "webpack") {
 				options.useWebpack = true;
 			} else if (flag === "pnpm") {
 				options.usePnpm = true;
+			} else if (flag === "npm") {
+				options.usePnpm = false;
 			} else if (flag === "cmd") {
 				options.nodeCmd = true;
 			} else {
@@ -96,10 +124,12 @@ Arguments:
 	entryName             Entry file name without extension (default: index)
 
 Options:
-	--ts                  Create a TypeScript scaffold
-	--esbuild             Add esbuild setup (with --ts)
-	--webpack             Add webpack setup (with --ts)
-	--pnpm                Use pnpm for dependency installation
+	--ts                  Create a TypeScript scaffold (default)
+	--js                  Create a JavaScript scaffold
+	--esbuild             Add esbuild setup (TypeScript only)
+	--webpack             Add webpack setup (TypeScript only)
+	--pnpm                Use pnpm for package management (default)
+	--npm                 Use npm for package management
 	--cmd                 Add node shebang to entry file
 	-h, --help            Show this help message
 `);
@@ -158,6 +188,7 @@ async function createTypeScriptScaffold(
 		version: "1.0.0",
 		description: "",
 		main: `dist/${entryName}.js`,
+		packageManager: getPackageManagerName(usePnpm),
 		type: "module",
 		scripts: {
 			build: "tsc",
@@ -292,8 +323,9 @@ async function main() {
 		nodeCmd ? "#!/usr/bin/env node\n" : "",
 	);
 	logStep(`Created ${projName}/${entryName}.js`);
-	await runCommand("npm init -y", projName);
-	logStep("Initialized npm project");
+	await runCommand(getInitCommand(usePnpm), projName);
+	logStep(`Initialized ${getPackageManagerName(usePnpm)} project`);
+	await writePackageManagerField(projName, usePnpm);
 	logStep("CLI execution completed successfully");
 }
 
