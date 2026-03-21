@@ -10,6 +10,7 @@ interface CliOptions {
 	useTypeScript: boolean;
 	useEsbuild: boolean;
 	useWebpack: boolean;
+	usePnpm: boolean;
 	nodeCmd: boolean;
 	showHelp: boolean;
 }
@@ -33,6 +34,17 @@ function runCommand(command: string, cwd: string): Promise<void> {
 	});
 }
 
+function getInstallCommand(
+	packages: string[],
+	isDevDependency: boolean,
+	usePnpm: boolean,
+) {
+	if (usePnpm) {
+		return `pnpm add${isDevDependency ? " -D" : ""} ${packages.join(" ")}`;
+	}
+	return `npm install${isDevDependency ? " --save-dev" : ""} ${packages.join(" ")}`;
+}
+
 function parseArgs(args: string[]): CliOptions {
 	const options: CliOptions = {
 		projectName: "proj",
@@ -40,6 +52,7 @@ function parseArgs(args: string[]): CliOptions {
 		useTypeScript: false,
 		useEsbuild: false,
 		useWebpack: false,
+		usePnpm: false,
 		nodeCmd: false,
 		showHelp: false,
 	};
@@ -61,6 +74,8 @@ function parseArgs(args: string[]): CliOptions {
 				options.useEsbuild = true;
 			} else if (flag === "webpack") {
 				options.useWebpack = true;
+			} else if (flag === "pnpm") {
+				options.usePnpm = true;
 			} else if (flag === "cmd") {
 				options.nodeCmd = true;
 			} else {
@@ -84,6 +99,7 @@ Options:
 	--ts                  Create a TypeScript scaffold
 	--esbuild             Add esbuild setup (with --ts)
 	--webpack             Add webpack setup (with --ts)
+	--pnpm                Use pnpm for dependency installation
 	--cmd                 Add node shebang to entry file
 	-h, --help            Show this help message
 `);
@@ -106,6 +122,7 @@ async function createTypeScriptScaffold(
 	nodeCmd: boolean,
 	useEsbuild: boolean,
 	useWebpack: boolean,
+	usePnpm: boolean,
 ) {
 	logStep(`Starting TypeScript scaffold for project '${projName}'`);
 	logStep("Preparing tsconfig.json content");
@@ -154,12 +171,18 @@ async function createTypeScriptScaffold(
 	);
 	logStep(`Created ${projName}/package.json`);
 
-	await runCommand("npm install --save-dev typescript @types/node", projName);
+	await runCommand(
+		getInstallCommand(["typescript", "@types/node"], true, usePnpm),
+		projName,
+	);
 	logStep("Installed base TypeScript dependencies");
 
 	if (useEsbuild) {
 		logStep("Esbuild flag detected; setting up esbuild");
-		await runCommand("npm install esbuild --save-dev", projName);
+		await runCommand(
+			getInstallCommand(["esbuild"], true, usePnpm),
+			projName,
+		);
 		await fs.writeFile(
 			`${projName}/build.mjs`,
 			`import esbuild from "esbuild";
@@ -182,7 +205,11 @@ esbuild.build({
 	if (useWebpack) {
 		logStep("Webpack flag detected; setting up webpack");
 		await runCommand(
-			"npm install webpack webpack-cli ts-loader --save-dev",
+			getInstallCommand(
+				["webpack", "webpack-cli", "ts-loader"],
+				true,
+				usePnpm,
+			),
 			projName,
 		);
 		const webpackConfigContent = `const path = require("path");
@@ -231,6 +258,7 @@ async function main() {
 		useTypeScript,
 		useEsbuild,
 		useWebpack,
+		usePnpm,
 		nodeCmd,
 		showHelp,
 	} = options;
@@ -239,7 +267,7 @@ async function main() {
 		return;
 	}
 	logStep(
-		`Resolved options: projectName=${projectName}, entryName=${entryName}, ts=${useTypeScript}, esbuild=${useEsbuild}, webpack=${useWebpack}, cmd=${nodeCmd}`,
+		`Resolved options: projectName=${projectName}, entryName=${entryName}, ts=${useTypeScript}, esbuild=${useEsbuild}, webpack=${useWebpack}, pnpm=${usePnpm}, cmd=${nodeCmd}`,
 	);
 	const projName = validifyDir(projectName);
 	logStep(`Using project directory: ${projName}`);
@@ -253,6 +281,7 @@ async function main() {
 			nodeCmd,
 			useEsbuild,
 			useWebpack,
+			usePnpm,
 		);
 		logStep("CLI execution completed successfully");
 		return;
