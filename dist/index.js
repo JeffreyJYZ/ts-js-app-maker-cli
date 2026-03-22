@@ -1,38 +1,12 @@
 #!/usr/bin/env node
-import{existsSync as m}from"node:fs";import{promises as o}from"node:fs";import{exec as b}from"node:child_process";function n(e){console.log(`[tsjsapp] ${e}`)}function p(e,t){return new Promise((i,s)=>{n(`Running command: ${e} (cwd: ${t})`),b(e,{cwd:t},a=>{if(a){n(`Command failed: ${e}`),s(a);return}n(`Command completed: ${e}`),i()})})}function f(e,t,i){return i?`pnpm add${t?" -D":""} ${e.join(" ")}`:`npm install${t?" --save-dev":""} ${e.join(" ")}`}function g(e){return e?"pnpm":"npm"}function $(e){return e?"pnpm init --yes":"npm init -y"}async function w(e,t){let i=`${e}/package.json`,s=JSON.parse(await o.readFile(i,"utf-8"));s.packageManager=g(t),await o.writeFile(i,`${JSON.stringify(s,null,"	")}
-`,"utf-8"),n(`Updated ${i} with packageManager field`)}function y(e){let t={projectName:"proj",entryName:"index",useTypeScript:!0,useEsbuild:!1,useWebpack:!1,usePnpm:!0,nodeCmd:!1,showHelp:!1};for(let i=0;i<e.length;i++){let s=e[i];if(s==="-h"||s==="--help"){t.showHelp=!0;continue}if(i===0&&!s.startsWith("-"))t.projectName=s;else if(i===1&&!s.startsWith("-"))t.entryName=s;else if(s.startsWith("--")){let a=s.slice(2);a==="ts"?t.useTypeScript=!0:a==="js"?t.useTypeScript=!1:a==="esbuild"?t.useEsbuild=!0:a==="webpack"?t.useWebpack=!0:a==="pnpm"?t.usePnpm=!0:a==="npm"?t.usePnpm=!1:a==="cmd"?t.nodeCmd=!0:console.warn(`Unknown flag: ${s}`)}}return t}function k(){console.log(`Usage: tsjsapp [projectName] [entryName] [options]
-
-Create a JavaScript or TypeScript app scaffold.
-
-Arguments:
-	projectName           Project folder name (default: proj)
-	entryName             Entry file name without extension (default: index)
-
-Options:
-	--ts                  Create a TypeScript scaffold (default)
-	--js                  Create a JavaScript scaffold
-	--esbuild             Add esbuild setup (TypeScript only)
-	--webpack             Add webpack setup (TypeScript only)
-	--pnpm                Use pnpm for package management (default)
-	--npm                 Use npm for package management
-	--cmd                 Add node shebang to entry file
-	-h, --help            Show this help message
-`)}function C(e){let t=0;for(;m(e);)t===0&&(e+="-1"),e=`${e.slice(0,e.lastIndexOf("-"))}-${++t}`;return e}async function h(e,t,i,s,a,l){n(`Starting TypeScript scaffold for project '${e}'`),n("Preparing tsconfig.json content"),await o.writeFile(`${e}/tsconfig.json`,`{
-	"compilerOptions": {
-		"target": "ESNext",
-		"module": "ESNext",
-		"moduleResolution": "Bundler",
-		"strict": true,
-		"skipLibCheck": true,
-		"outDir": "./dist",
-		"rootDir": "./src",
-		"tsBuildInfoFile": "./.tsbuildinfo"
-	},
-	"include": ["src/**/*"],
-	"exclude": ["node_modules", "dist"]
-}`),n(`Created ${e}/tsconfig.json`),await o.mkdir(`${e}/src`),n(`Created ${e}/src directory`),await o.writeFile(`${e}/src/${t}.ts`,i?`#!/usr/bin/env node
-`:""),n(`Created ${e}/src/${t}.ts`),await o.mkdir(`${e}/dist`),n(`Created ${e}/dist directory`);let d={name:e,version:"1.0.0",description:"",main:`dist/${t}.js`,packageManager:g(l),type:"module",scripts:{build:"tsc"}};if(await o.writeFile(`${e}/package.json`,`${JSON.stringify(d,null,"	")}
-`,"utf-8"),n(`Created ${e}/package.json`),await p(f(["typescript","@types/node"],!0,l),e),n("Installed base TypeScript dependencies"),s&&(n("Esbuild flag detected; setting up esbuild"),await p(f(["esbuild"],!0,l),e),await o.writeFile(`${e}/build.mjs`,`import esbuild from "esbuild";
+import{existsSync as b}from"node:fs";import{promises as r}from"node:fs";import{exec as $}from"node:child_process";import{basename as C}from"node:path";import{Command as S,Option as g}from"commander";var p="C:/disk-files/coding_utils/tsconfig.base.json";function i(e){console.log(`[tsjsapp] ${e}`)}function f(e,t){return new Promise((n,s)=>{i(`Running command: ${e} (cwd: ${t})`),$(e,{cwd:t},o=>{if(o){i(`Command failed: ${e}`),s(o);return}i(`Command completed: ${e}`),n()})})}function x(e,t){return new Promise((n,s)=>{i(`Running command: ${e} (cwd: ${t})`),$(e,{cwd:t},(o,c)=>{if(o){i(`Command failed: ${e}`),s(o);return}i(`Command completed: ${e}`),n(c.trim())})})}function m(e,t,n){return n?`pnpm add${t?" -D":""} ${e.join(" ")}`:`npm install${t?" --save-dev":""} ${e.join(" ")}`}function w(e){return e?"pnpm":"npm"}function v(e){let t=process.env.npm_config_user_agent?.trim();if(!t)return null;let n=t.match(/(^|\s)(npm|pnpm)\/([^\s]+)/);if(!n)return null;let[,,s,o]=n;return s!==e?null:`${s}@${o}`}async function h(e){let t=w(e),n=v(t);if(n)return n;let s=await x(`${t} --version`,process.cwd());return`${t}@${s}`}function P(e){return e?"pnpm init --yes":"npm init -y"}async function O(e,t){let n=`${e}/package.json`,s=JSON.parse(await r.readFile(n,"utf-8"));s.packageManager=t,await r.writeFile(n,`${JSON.stringify(s,null,"	")}
+`,"utf-8"),i(`Updated ${n} with packageManager field`)}function T(e){let t=new S;t.name("tsjsapp").description("Create a JavaScript or TypeScript app scaffold.").argument("[projectName]","Project folder name or . for current dir","proj").argument("[entryName]","Entry file name without extension","index").addOption(new g("--ts","Create a TypeScript scaffold (default)").conflicts("js")).addOption(new g("--js","Create a JavaScript scaffold").conflicts("ts")).option("--esbuild","Add esbuild setup (TypeScript only)").option("--webpack","Add webpack setup (TypeScript only)").addOption(new g("--pnpm","Use pnpm for package management (default)").conflicts("npm")).addOption(new g("--npm","Use npm for package management").conflicts("pnpm")).option("--cmd","Add node shebang to entry file").showHelpAfterError().addHelpText("after",`
+TypeScript projects extend ${p} when it exists.
+Otherwise, a standalone default tsconfig is written.
+When --esbuild or --webpack is enabled, tsconfig also sets noEmit to true.`),t.parse(e);let n=t.opts(),[s="proj",o="index"]=t.processedArgs;return{projectName:s,entryName:o,useTypeScript:!n.js,useEsbuild:!!n.esbuild,useWebpack:!!n.webpack,usePnpm:!n.npm,nodeCmd:!!n.cmd}}function j(e){let n=b(p)?{extends:p,compilerOptions:{outDir:"./dist",rootDir:"./src",tsBuildInfoFile:"./.tsbuildinfo",...e?{noEmit:!0}:{}},include:["src/**/*"],exclude:["node_modules","dist"]}:{compilerOptions:{target:"ESNext",module:"ESNext",moduleResolution:"Bundler",strict:!0,skipLibCheck:!0,outDir:"./dist",rootDir:"./src",tsBuildInfoFile:"./.tsbuildinfo",...e?{noEmit:!0}:{}},include:["src/**/*"],exclude:["node_modules","dist"]};return`${JSON.stringify(n,null,"	")}
+`}function E(e){return e==="."?".":F(e)}function M(e){return e==="."?C(process.cwd()):e}function F(e){let t=0;for(;b(e);)t===0&&(e+="-1"),e=`${e.slice(0,e.lastIndexOf("-"))}-${++t}`;return e}async function _(e,t,n,s,o,c,d){i(`Starting TypeScript scaffold for project '${e}'`),i("Preparing tsconfig.json content");let l=j(s||o);i(b(p)?`Using shared tsconfig base: ${p}`:"Shared tsconfig base not found; using standalone defaults"),await r.writeFile(`${e}/tsconfig.json`,l),i(`Created ${e}/tsconfig.json`),await r.mkdir(`${e}/src`,{recursive:!0}),i(`Created ${e}/src directory`),await r.writeFile(`${e}/src/${t}.ts`,n?`#!/usr/bin/env node
+`:""),i(`Created ${e}/src/${t}.ts`),await r.mkdir(`${e}/dist`,{recursive:!0}),i(`Created ${e}/dist directory`);let u=M(e),a=s?"tsc --noEmit && node build.mjs":o?"tsc --noEmit && webpack --config webpack.config.cjs":"tsc",k={name:u,version:"1.0.0",description:"",main:`dist/${t}.js`,packageManager:d,type:"module",scripts:{build:a}};if(await r.writeFile(`${e}/package.json`,`${JSON.stringify(k,null,"	")}
+`,"utf-8"),i(`Created ${e}/package.json`),await f(m(["typescript","@types/node"],!0,c),e),i("Installed base TypeScript dependencies"),s&&(i("Esbuild flag detected; setting up esbuild"),await f(m(["esbuild"],!0,c),e),await r.writeFile(`${e}/build.mjs`,`import esbuild from "esbuild";
 esbuild.build({
 	entryPoints: ["src/${t}.ts"],
 	outfile: "dist/${t}.js",
@@ -44,7 +18,7 @@ esbuild.build({
 		"top-level-await": true,
 	}
 });
-`),n(`Created ${e}/build.mjs`)),a){n("Webpack flag detected; setting up webpack"),await p(f(["webpack","webpack-cli","ts-loader"],!0,l),e);let u=`const path = require("path");
+`),i(`Created ${e}/build.mjs`)),o){i("Webpack flag detected; setting up webpack"),await f(m(["webpack","webpack-cli","ts-loader"],!0,c),e);let y=`const path = require("path");
 
 module.exports = {
 	target: "node",
@@ -70,6 +44,6 @@ module.exports = {
 		path: path.resolve(__dirname, "dist"),
 	},
 };
-`;await o.writeFile(`${e}/webpack.config.cjs`,u),n(`Created ${e}/webpack.config.cjs`)}n(`TypeScript scaffold completed for project '${e}'`)}async function S(){n("Parsing CLI arguments");let e=y(process.argv.slice(2)),{projectName:t,entryName:i,useTypeScript:s,useEsbuild:a,useWebpack:l,usePnpm:c,nodeCmd:d,showHelp:u}=e;if(u){k();return}n(`Resolved options: projectName=${t}, entryName=${i}, ts=${s}, esbuild=${a}, webpack=${l}, pnpm=${c}, cmd=${d}`);let r=C(t);if(n(`Using project directory: ${r}`),await o.mkdir(r),n(`Created ${r} directory`),s){await h(r,i,d,a,l,c),n("CLI execution completed successfully");return}await o.writeFile(`${r}/${i}.js`,d?`#!/usr/bin/env node
-`:""),n(`Created ${r}/${i}.js`),await p($(c),r),n(`Initialized ${g(c)} project`),await w(r,c),n("CLI execution completed successfully")}await S();
+`;await r.writeFile(`${e}/webpack.config.cjs`,y),i(`Created ${e}/webpack.config.cjs`)}i(`TypeScript scaffold completed for project '${e}'`)}async function I(){i("Parsing CLI arguments");let e=T(process.argv),{projectName:t,entryName:n,useTypeScript:s,useEsbuild:o,useWebpack:c,usePnpm:d,nodeCmd:l}=e;i(`Resolved options: projectName=${t}, entryName=${n}, ts=${s}, esbuild=${o}, webpack=${c}, pnpm=${d}, cmd=${l}`);let u=await h(d);i(`Resolved package manager installation: ${u}`);let a=E(t);if(i(a==="."?"Using current working directory":`Using project directory: ${a}`),a!=="."&&(await r.mkdir(a),i(`Created ${a} directory`)),s){await _(a,n,l,o,c,d,u),i("CLI execution completed successfully");return}await r.writeFile(`${a}/${n}.js`,l?`#!/usr/bin/env node
+`:""),i(`Created ${a}/${n}.js`),await f(P(d),a),i(`Initialized ${w(d)} project`),await O(a,u),i("CLI execution completed successfully")}await I();
 //# sourceMappingURL=index.js.map

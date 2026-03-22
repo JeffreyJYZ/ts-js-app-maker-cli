@@ -3,7 +3,9 @@
 	"version": "1.0.0",
 	"description": "",
 	"main": "dist/index.js",
+	"packageManager": "pnpm@10.32.1",
 	"scripts": {
+		"build": "node build.mjs",
 		"test": "echo \"Error: no test specified\" && exit 1"
 	},
 	"keywords": [],
@@ -12,6 +14,7 @@
 	"type": "module",
 	"dependencies": {
 		"@types/node": "^25.3.0",
+		"commander": "^14.0.1",
 		"esbuild": "^0.27.3"
 	},
 	"bin": {

@@ -4,6 +4,7 @@ await esbuild.build({
 	entryPoints: ["src/index.ts"],
 	bundle: true,
 	outdir: "dist",
+	external: ["commander"],
 
 	format: "esm",
 	platform: "node",

@@ -3,17 +3,11 @@
 import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { exec } from "node:child_process";
+import { basename } from "node:path";
+import { Command, Option } from "commander";
 
-interface CliOptions {
-	projectName: string;
-	entryName: string;
-	useTypeScript: boolean;
-	useEsbuild: boolean;
-	useWebpack: boolean;
-	usePnpm: boolean;
-	nodeCmd: boolean;
-	showHelp: boolean;
-}
+const SHARED_TSCONFIG_BASE_PATH =
+	"C:/disk-files/coding_utils/tsconfig.base.json";
 
 function logStep(message: string) {
 	console.log(`[tsjsapp] ${message}`);
@@ -34,6 +28,21 @@ function runCommand(command: string, cwd: string): Promise<void> {
 	});
 }
 
+function getCommandOutput(command: string, cwd: string): Promise<string> {
+	return new Promise((resolve, reject) => {
+		logStep(`Running command: ${command} (cwd: ${cwd})`);
+		exec(command, { cwd }, (error, stdout) => {
+			if (error) {
+				logStep(`Command failed: ${command}`);
+				reject(error);
+				return;
+			}
+			logStep(`Command completed: ${command}`);
+			resolve(stdout.trim());
+		});
+	});
+}
+
 function getInstallCommand(
 	packages: string[],
 	isDevDependency: boolean,
@@ -49,18 +58,57 @@ function getPackageManagerName(usePnpm: boolean) {
 	return usePnpm ? "pnpm" : "npm";
 }
 
+function getCurrentPackageManagerSpec(packageManagerName: string) {
+	const userAgent = process.env.npm_config_user_agent?.trim();
+	if (!userAgent) {
+		return null;
+	}
+
+	const packageManagerMatch = userAgent.match(/(^|\s)(npm|pnpm)\/([^\s]+)/);
+	if (!packageManagerMatch) {
+		return null;
+	}
+
+	const [, , currentPackageManagerName, currentPackageManagerVersion] =
+		packageManagerMatch;
+	if (currentPackageManagerName !== packageManagerName) {
+		return null;
+	}
+
+	return `${currentPackageManagerName}@${currentPackageManagerVersion}`;
+}
+
+async function getPackageManagerSpec(usePnpm: boolean) {
+	const packageManagerName = getPackageManagerName(usePnpm);
+	const currentPackageManagerSpec =
+		getCurrentPackageManagerSpec(packageManagerName);
+	if (currentPackageManagerSpec) {
+		return currentPackageManagerSpec;
+	}
+
+	const version = await getCommandOutput(
+		`${packageManagerName} --version`,
+		process.cwd(),
+	);
+
+	return `${packageManagerName}@${version}`;
+}
+
 function getInitCommand(usePnpm: boolean) {
 	return usePnpm ? "pnpm init --yes" : "npm init -y";
 }
 
-async function writePackageManagerField(projectDir: string, usePnpm: boolean) {
+async function writePackageManagerField(
+	projectDir: string,
+	packageManagerSpec: string,
+) {
 	const packageJsonPath = `${projectDir}/package.json`;
 	const packageJson = JSON.parse(
 		await fs.readFile(packageJsonPath, "utf-8"),
 	) as {
 		[key: string]: unknown;
 	};
-	packageJson.packageManager = getPackageManagerName(usePnpm);
+	packageJson.packageManager = packageManagerSpec;
 	await fs.writeFile(
 		packageJsonPath,
 		`${JSON.stringify(packageJson, null, "\t")}\n`,
@@ -69,70 +117,129 @@ async function writePackageManagerField(projectDir: string, usePnpm: boolean) {
 	logStep(`Updated ${packageJsonPath} with packageManager field`);
 }
 
-function parseArgs(args: string[]): CliOptions {
-	const options: CliOptions = {
-		projectName: "proj",
-		entryName: "index",
-		useTypeScript: true,
-		useEsbuild: false,
-		useWebpack: false,
-		usePnpm: true,
-		nodeCmd: false,
-		showHelp: false,
-	};
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i]!;
-		if (arg === "-h" || arg === "--help") {
-			options.showHelp = true;
-			continue;
-		}
-		if (i === 0 && !arg.startsWith("-")) {
-			options.projectName = arg;
-		} else if (i === 1 && !arg.startsWith("-")) {
-			options.entryName = arg;
-		} else if (arg.startsWith("--")) {
-			const flag = arg.slice(2);
-			if (flag === "ts") {
-				options.useTypeScript = true;
-			} else if (flag === "js") {
-				options.useTypeScript = false;
-			} else if (flag === "esbuild") {
-				options.useEsbuild = true;
-			} else if (flag === "webpack") {
-				options.useWebpack = true;
-			} else if (flag === "pnpm") {
-				options.usePnpm = true;
-			} else if (flag === "npm") {
-				options.usePnpm = false;
-			} else if (flag === "cmd") {
-				options.nodeCmd = true;
-			} else {
-				console.warn(`Unknown flag: ${arg}`);
-			}
-		}
-	}
-	return options;
+interface CliOptions {
+	projectName: string;
+	entryName: string;
+	useTypeScript: boolean;
+	useEsbuild: boolean;
+	useWebpack: boolean;
+	usePnpm: boolean;
+	nodeCmd: boolean;
 }
 
-function printHelp() {
-	console.log(`Usage: tsjsapp [projectName] [entryName] [options]
+function parseArgs(argv: string[]): CliOptions {
+	const program = new Command();
 
-Create a JavaScript or TypeScript app scaffold.
+	program
+		.name("tsjsapp")
+		.description("Create a JavaScript or TypeScript app scaffold.")
+		.argument(
+			"[projectName]",
+			"Project folder name or . for current dir",
+			"proj",
+		)
+		.argument("[entryName]", "Entry file name without extension", "index")
+		.addOption(
+			new Option(
+				"--ts",
+				"Create a TypeScript scaffold (default)",
+			).conflicts("js"),
+		)
+		.addOption(
+			new Option("--js", "Create a JavaScript scaffold").conflicts("ts"),
+		)
+		.option("--esbuild", "Add esbuild setup (TypeScript only)")
+		.option("--webpack", "Add webpack setup (TypeScript only)")
+		.addOption(
+			new Option(
+				"--pnpm",
+				"Use pnpm for package management (default)",
+			).conflicts("npm"),
+		)
+		.addOption(
+			new Option("--npm", "Use npm for package management").conflicts(
+				"pnpm",
+			),
+		)
+		.option("--cmd", "Add node shebang to entry file")
+		.showHelpAfterError()
+		.addHelpText(
+			"after",
+			`\nTypeScript projects extend ${SHARED_TSCONFIG_BASE_PATH} when it exists.\nOtherwise, a standalone default tsconfig is written.\nWhen --esbuild or --webpack is enabled, tsconfig also sets noEmit to true.`,
+		);
 
-Arguments:
-	projectName           Project folder name (default: proj)
-	entryName             Entry file name without extension (default: index)
+	program.parse(argv);
 
-Options:
-	--ts                  Create a TypeScript scaffold (default)
-	--js                  Create a JavaScript scaffold
-	--esbuild             Add esbuild setup (TypeScript only)
-	--webpack             Add webpack setup (TypeScript only)
-	--pnpm                Use pnpm for package management (default)
-	--npm                 Use npm for package management
-	--cmd                 Add node shebang to entry file
-	-h, --help            Show this help message
-`);
+	const opts = program.opts<{
+		ts?: boolean;
+		js?: boolean;
+		esbuild?: boolean;
+		webpack?: boolean;
+		npm?: boolean;
+		pnpm?: boolean;
+		cmd?: boolean;
+	}>();
+	const [projectName = "proj", entryName = "index"] =
+		program.processedArgs as [string?, string?];
+
+	return {
+		projectName,
+		entryName,
+		useTypeScript: !opts.js,
+		useEsbuild: Boolean(opts.esbuild),
+		useWebpack: Boolean(opts.webpack),
+		usePnpm: !opts.npm,
+		nodeCmd: Boolean(opts.cmd),
+	};
+}
+
+function getTypeScriptTsconfigContent(enableBundler: boolean) {
+	const sharedBaseExists = existsSync(SHARED_TSCONFIG_BASE_PATH);
+	const tsconfig = sharedBaseExists
+		? {
+				extends: SHARED_TSCONFIG_BASE_PATH,
+				compilerOptions: {
+					outDir: "./dist",
+					rootDir: "./src",
+					tsBuildInfoFile: "./.tsbuildinfo",
+					...(enableBundler ? { noEmit: true } : {}),
+				},
+				include: ["src/**/*"],
+				exclude: ["node_modules", "dist"],
+			}
+		: {
+				compilerOptions: {
+					target: "ESNext",
+					module: "ESNext",
+					moduleResolution: "Bundler",
+					strict: true,
+					skipLibCheck: true,
+					outDir: "./dist",
+					rootDir: "./src",
+					tsBuildInfoFile: "./.tsbuildinfo",
+					...(enableBundler ? { noEmit: true } : {}),
+				},
+				include: ["src/**/*"],
+				exclude: ["node_modules", "dist"],
+			};
+
+	return `${JSON.stringify(tsconfig, null, "\t")}\n`;
+}
+
+function resolveProjectDir(projectName: string) {
+	if (projectName === ".") {
+		return ".";
+	}
+
+	return validifyDir(projectName);
+}
+
+function getPackageName(projectDir: string) {
+	if (projectDir === ".") {
+		return basename(process.cwd());
+	}
+
+	return projectDir;
 }
 
 function validifyDir(projectName: string) {
@@ -153,45 +260,46 @@ async function createTypeScriptScaffold(
 	useEsbuild: boolean,
 	useWebpack: boolean,
 	usePnpm: boolean,
+	packageManagerSpec: string,
 ) {
 	logStep(`Starting TypeScript scaffold for project '${projName}'`);
 	logStep("Preparing tsconfig.json content");
-	const tsconfigContent = `{
-	"compilerOptions": {
-		"target": "ESNext",
-		"module": "ESNext",
-		"moduleResolution": "Bundler",
-		"strict": true,
-		"skipLibCheck": true,
-		"outDir": "./dist",
-		"rootDir": "./src",
-		"tsBuildInfoFile": "./.tsbuildinfo"
-	},
-	"include": ["src/**/*"],
-	"exclude": ["node_modules", "dist"]
-}`;
+	const tsconfigContent = getTypeScriptTsconfigContent(
+		useEsbuild || useWebpack,
+	);
+	logStep(
+		existsSync(SHARED_TSCONFIG_BASE_PATH)
+			? `Using shared tsconfig base: ${SHARED_TSCONFIG_BASE_PATH}`
+			: "Shared tsconfig base not found; using standalone defaults",
+	);
 
 	await fs.writeFile(`${projName}/tsconfig.json`, tsconfigContent);
 	logStep(`Created ${projName}/tsconfig.json`);
-	await fs.mkdir(`${projName}/src`);
+	await fs.mkdir(`${projName}/src`, { recursive: true });
 	logStep(`Created ${projName}/src directory`);
 	await fs.writeFile(
 		`${projName}/src/${entryName}.ts`,
 		nodeCmd ? "#!/usr/bin/env node\n" : "",
 	);
 	logStep(`Created ${projName}/src/${entryName}.ts`);
-	await fs.mkdir(`${projName}/dist`);
+	await fs.mkdir(`${projName}/dist`, { recursive: true });
 	logStep(`Created ${projName}/dist directory`);
+	const packageName = getPackageName(projName);
+	const buildScript = useEsbuild
+		? "tsc --noEmit && node build.mjs"
+		: useWebpack
+			? "tsc --noEmit && webpack --config webpack.config.cjs"
+			: "tsc";
 
 	const packageJson = {
-		name: projName,
+		name: packageName,
 		version: "1.0.0",
 		description: "",
 		main: `dist/${entryName}.js`,
-		packageManager: getPackageManagerName(usePnpm),
+		packageManager: packageManagerSpec,
 		type: "module",
 		scripts: {
-			build: "tsc",
+			build: buildScript,
 		},
 	};
 
@@ -282,7 +390,7 @@ module.exports = {
 
 async function main() {
 	logStep("Parsing CLI arguments");
-	const options = parseArgs(process.argv.slice(2));
+	const options = parseArgs(process.argv);
 	const {
 		projectName,
 		entryName,
@@ -291,19 +399,22 @@ async function main() {
 		useWebpack,
 		usePnpm,
 		nodeCmd,
-		showHelp,
 	} = options;
-	if (showHelp) {
-		printHelp();
-		return;
-	}
 	logStep(
 		`Resolved options: projectName=${projectName}, entryName=${entryName}, ts=${useTypeScript}, esbuild=${useEsbuild}, webpack=${useWebpack}, pnpm=${usePnpm}, cmd=${nodeCmd}`,
 	);
-	const projName = validifyDir(projectName);
-	logStep(`Using project directory: ${projName}`);
-	await fs.mkdir(projName);
-	logStep(`Created ${projName} directory`);
+	const packageManagerSpec = await getPackageManagerSpec(usePnpm);
+	logStep(`Resolved package manager installation: ${packageManagerSpec}`);
+	const projName = resolveProjectDir(projectName);
+	logStep(
+		projName === "."
+			? "Using current working directory"
+			: `Using project directory: ${projName}`,
+	);
+	if (projName !== ".") {
+		await fs.mkdir(projName);
+		logStep(`Created ${projName} directory`);
+	}
 
 	if (useTypeScript) {
 		await createTypeScriptScaffold(
@@ -313,6 +424,7 @@ async function main() {
 			useEsbuild,
 			useWebpack,
 			usePnpm,
+			packageManagerSpec,
 		);
 		logStep("CLI execution completed successfully");
 		return;
@@ -325,7 +437,7 @@ async function main() {
 	logStep(`Created ${projName}/${entryName}.js`);
 	await runCommand(getInitCommand(usePnpm), projName);
 	logStep(`Initialized ${getPackageManagerName(usePnpm)} project`);
-	await writePackageManagerField(projName, usePnpm);
+	await writePackageManagerField(projName, packageManagerSpec);
 	logStep("CLI execution completed successfully");
 }
 
